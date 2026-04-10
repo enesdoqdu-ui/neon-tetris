@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>Neon Tetris</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:#000;
+  color:#0ff;
+  font-family:Arial,Helvetica,sans-serif;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+}
+
+#hud{
+  width:100%;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:10px 16px;
+  background:rgba(0,0,0,.75);
+  border-bottom:2px solid #0ff;
+  box-shadow:0 0 25px #0ff;
+}
+
+#nextPanel{
+  display:flex;
+  gap:16px;
+  margin:12px;
+  padding:10px 18px;
+  background:rgba(0,0,0,.6);
+  border:2px solid #0ff;
+  box-shadow:0 0 25px #0ff;
+}
+
+canvas{
+  background:#050514;
+  box-shadow:0 0 30px #0ff;
+}
+
+button{
+  background:#000;
+  color:#0ff;
+  border:1px solid #0ff;
+  padding:6px 12px;
+  box-shadow:0 0 12px #0ff;
+  cursor:pointer;
+}
+
+.modal{
+  position:fixed;
+  inset:0;
+  display:none;
+  align-items:center;
+  justify-content:center;
+  background:rgba(0,0,0,.85);
+}
+
+.modal>div{
+  background:#000;
+  border:2px solid #0ff;
+  padding:24px;
+  box-shadow:0 0 30px #0ff;
+  text-align:center;
+}
+</style>
+</head>
+
+<body>
+
+<div id="startModal" class="modal" style="display:flex">
+  <div>
+    <h2>NEON TETRIS</h2>
+    <button onclick="startGame()">START</button>
+  </div>
+</div>
+
+<div id="gameOverModal" class="modal">
+  <div>
+    <h2>GAME OVER</h2>
+    <div id="finalScore"></div><br>
+    <button onclick="location.reload()">Restart</button>
+  </div>
+</div>
+
+<div id="hud">
+  <div>NEON TETRIS</div>
+  <button onclick="paused=!paused">⏸</button>
+</div>
+
+<div id="nextPanel">
+  <canvas id="n1" width="90" height="90"></canvas>
+  <canvas id="n2" width="90" height="90"></canvas>
+  <canvas id="n3" width="90" height="90"></canvas>
+</div>
+
+<canvas id="game" width="360" height="660"></canvas>
+
+<script>
+/* ================= CONFIG ================= */
+const COLS=10, ROWS=22;
+const BASE_SPEED=480, MIN_SPEED=140;
+
+const SHAPES=[
+ [],
+ [[1,1,1,1]],
+ [[2,2],[2,2]],
+ [[0,3,0],[3,3,3]],
+ [[4,0,0],[4,4,4]],
+ [[0,0,5],[5,5,5]],
+ [[6,6,0],[0,6,6]],
+ [[0,7,7],[7,7,0]]
+];
+
+const rand=()=>SHAPES[(Math.random()*7|0)+1];
+
+/* ================= CANVAS ================= */
+const game=document.getElementById("game");
+const ctx=game.getContext("2d");
+ctx.scale(30,30);
+
+const nextCtxs=[n1,n2,n3].map(c=>{
+  const g=c.getContext("2d");
+  g.scale(18,18);
+  return g;
+});
+
+/* ================= STATE ================= */
+let arena=Array.from({length:ROWS},()=>Array(COLS).fill(0));
+let queue=[rand(),rand(),rand()];
+let player={x:4,y:0,m:rand()};
+let score=0, paused=true, dropCounter=0, lastTime=0;
+
+/* ================= LOGIC ================= */
+const speed=()=>Math.max(
+  MIN_SPEED,
+  BASE_SPEED-Math.log10(score+10)*100
+);
+
+const collide=()=>player.m.some((r,y)=>
+  r.some((v,x)=>v&&(arena[y+player.y]?.[x+player.x])!==0)
+);
+
+const merge=()=>player.m.forEach((r,y)=>
+  r.forEach((v,x)=>v&&(arena[y+player.y][x+player.x]=v))
+);
+
+function clearLines(){
+  for(let y=ROWS-1;y>=0;y--){
+    if(arena[y].every(v=>v)){
+      arena.splice(y,1);
+      arena.unshift(Array(COLS).fill(0));
+      score+=100;
+      y++;
+    }
+  }
+}
+
+function rotate(){
+  const m=player.m;
+  const r=m[0].map((_,i)=>m.map(row=>row[i])).reverse();
+  player.m=r;
+  if(collide()){
+    player.x++;
+    if(collide()){
+      player.x-=2;
+      if(collide()){
+        player.x++;
+        player.m=m;
+      }
+    }
+  }
+}
+
+/* ================= DRAW ================= */
+const drawBlock=(x,y)=>{
+  ctx.fillStyle="#0ff";
+  ctx.shadowColor="#0ff";
+  ctx.shadowBlur=12;
+  ctx.fillRect(x,y,1,1);
+  ctx.shadowBlur=0;
+  ctx.fillStyle="rgba(0,0,0,.35)";
+  ctx.fillRect(x+.05,y+.75,.9,.25);
+  ctx.fillRect(x+.75,y+.05,.25,.9);
+};
+
+function draw(){
+  ctx.clearRect(0,0,game.width,game.height);
+  arena.forEach((r,y)=>r.forEach((v,x)=>v&&drawBlock(x,y)));
+  player.m.forEach((r,y)=>r.forEach((v,x)=>v&&drawBlock(x+player.x,y+player.y)));
+
+  queue.forEach((m,i)=>{
+    const g=nextCtxs[i];
+    g.clearRect(0,0,5,5);
+    g.globalAlpha=i===0?1:i===1?.7:.5;
+    m.forEach((r,y)=>r.forEach((v,x)=>{
+      v&&(()=>{
+        g.fillStyle="#0ff";
+        g.fillRect(x+1,y+1,1,1);
+      })();
+    }));
+    g.globalAlpha=1;
+  });
+}
+
+/* ================= LOOP ================= */
+function update(t){
+  if(!paused){
+    dropCounter+=t-lastTime;
+    if(dropCounter>speed()){
+      player.y++;
+      if(collide()){
+        player.y--;
+        merge();
+        clearLines();
+        player.m=queue.shift();
+        queue.push(rand());
+        player.x=4; player.y=0;
+        if(collide()){
+          finalScore.textContent="Score: "+score;
+          gameOverModal.style.display="flex";
+          paused=true;
+        }
+      }
+      dropCounter=0;
+    }
+  }
+  lastTime=t;
+  draw();
+  requestAnimationFrame(update);
+}
+
+/* ================= INPUT ================= */
+document.addEventListener("keydown",e=>{
+  if(e.key==="ArrowLeft"||e.key==="a"){
+    player.x--; collide()&&(player.x++);
+  }
+  if(e.key==="ArrowRight"||e.key==="d"){
+    player.x++; collide()&&(player.x--);
+  }
+  if(e.key==="ArrowDown"||e.key==="s"){
+    player.y++; collide()&&(player.y--);
+  }
+  (e.key===" "||e.key==="w")&&rotate();
+});
+
+/* ================= UI ================= */
+function startGame(){
+  startModal.style.display="none";
+  paused=false;
+}
+
+requestAnimationFrame(update);
+</script>
+
+</body>
+</html>
